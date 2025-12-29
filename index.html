@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gravity Hexagon - Fixed</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            user-select: none; /* Prevents text selection on double click */
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* Start Overlay */
+        #start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        #start-btn {
+            padding: 15px 40px;
+            font-size: 24px;
+            background: #00d2ff;
+            color: #000;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 0 20px rgba(0, 210, 255, 0.5);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        #start-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 30px rgba(0, 210, 255, 0.8);
+        }
+
+        /* Settings UI */
+        #ui-container {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 280px;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(5px);
+            border-radius: 12px;
+            border: 1px solid #444;
+            padding: 15px;
+            transition: all 0.3s ease;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            cursor: pointer;
+        }
+
+        h2 {
+            margin: 0;
+            font-size: 16px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #00d2ff;
+        }
+
+        #minimize-btn {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 18px;
+            cursor: pointer;
+            transition: transform 0.3s;
+        }
+
+        #controls {
+            max-height: 500px; /* limits height for animation */
+            transition: max-height 0.3s ease, opacity 0.3s;
+            opacity: 1;
+            overflow-y: auto; /* Scroll if too many planets */
+        }
+
+        /* Minimized State */
+        #ui-container.minimized #controls {
+            max-height: 0;
+            opacity: 0;
+            margin: 0;
+        }
+
+        #ui-container.minimized #minimize-btn {
+            transform: rotate(180deg);
+        }
+
+        .planet-btn {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            background: #333;
+            border: 1px solid #555;
+            color: #ddd;
+            padding: 10px;
+            margin-bottom: 5px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 14px;
+        }
+
+        .planet-btn:hover {
+            background: #444;
+            border-color: #00d2ff;
+            color: white;
+        }
+
+        .planet-btn.active {
+            background: #005f73;
+            border-color: #00d2ff;
+            font-weight: bold;
+            color: white;
+        }
+
+        .info {
+            font-size: 12px;
+            color: #888;
+            margin-top: 10px;
+            text-align: center;
+        }
+        
+        #reset-btn {
+            margin-top: 10px;
+            width: 100%;
+            padding: 8px;
+            background: #ff0055;
+            border: none;
+            color: white;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        #reset-btn:hover { background: #ff2a70; }
+
+        /* Custom Scrollbar for list */
+        #controls::-webkit-scrollbar { width: 6px; }
+        #controls::-webkit-scrollbar-track { background: #222; }
+        #controls::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+<!-- Start Overlay -->
+<div id="start-screen">
+    <h1 style="color: #00d2ff; margin-bottom: 20px;">PLANETARY HEXAGON</h1>
+    <button id="start-btn" onclick="startGame()">CLICK TO START</button>
+</div>
+
+<!-- Controls UI -->
+<div id="ui-container">
+    <div class="header" onclick="toggleMenu()">
+        <h2>Gravity Settings</h2>
+        <button id="minimize-btn">▼</button>
+    </div>
+    <div id="controls">
+        <!-- Buttons injected by JS -->
+    </div>
+    <button id="reset-btn" onclick="resetBall()">Reset Ball</button>
+    <div class="info" id="current-info">Current: Earth</div>
+</div>
+
+<canvas id="simCanvas"></canvas>
+
+<script>
+    // --- Configuration ---
+    const PLANETS = [
+        { name: "Sun", g: 274.0 },
+        { name: "Mercury", g: 3.7 },
+        { name: "Venus", g: 8.87 },
+        { name: "Earth", g: 9.81 },
+        { name: "Moon", g: 1.62 },
+        { name: "Mars", g: 3.71 },
+        { name: "Jupiter", g: 24.79 },
+        { name: "Saturn", g: 10.44 },
+        { name: "Uranus", g: 8.69 },
+        { name: "Neptune", g: 11.15 },
+        { name: "Pluto", g: 0.62 }
+    ];
+
+    const G_SCALE = 0.05; 
+    const PHYSICS_SUBSTEPS = 8;
+    const FRICTION = 0.99;
+    const WALL_FRICTION = 0.95;
+    const BOUNCINESS = 0.8; 
+    const ROTATION_SPEED = 0.015;
+
+    // --- State ---
+    let canvas, ctx;
+    let isRunning = false;
+    let currentGravity = 9.81 * G_SCALE;
+    let animationId;
+
+    const hexagon = {
+        radius: 250,
+        angle: 0,
+        sides: 6,
+        vertices: []
+    };
+
+    const ball = {
+        x: 0,
+        y: 0,
+        vx: 10,
+        vy: 0,
+        radius: 15,
+        color: '#00d2ff'
+    };
+
+    // --- Initialization ---
+    window.onload = function() {
+        canvas = document.getElementById('simCanvas');
+        ctx = canvas.getContext('2d');
+        
+        // Initial Layout
+        resize();
+        window.addEventListener('resize', resize);
+        
+        // Setup UI
+        initUI();
+    };
+
+    function startGame() {
+        const startScreen = document.getElementById('start-screen');
+        startScreen.style.opacity = '0';
+        setTimeout(() => startScreen.style.display = 'none', 500);
+        
+        // Force a resize and reset to ensure coordinates are valid
+        resize();
+        resetBall();
+        
+        if (!isRunning) {
+            isRunning = true;
+            loop();
+        }
+    }
+
+    function resize() {
+        if (!canvas) return;
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+
+    function resetBall() {
+        if (!canvas) return;
+        ball.x = canvas.width / 2;
+        ball.y = canvas.height / 2 - 50;
+        ball.vx = 5;
+        ball.vy = 0;
+        // Visual cue
+        ball.color = '#ff0055';
+        setTimeout(() => ball.color = '#00d2ff', 300);
+    }
+
+    function initUI() {
+        const controlsDiv = document.getElementById('controls');
+        const infoText = document.getElementById('current-info');
+
+        PLANETS.forEach((planet) => {
+            const btn = document.createElement('button');
+            btn.className = 'planet-btn' + (planet.name === 'Earth' ? ' active' : '');
+            btn.innerHTML = `<span>${planet.name}</span> <span class="planet-g">${planet.g} m/s²</span>`;
+            
+            btn.onclick = () => {
+                document.querySelectorAll('.planet-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentGravity = planet.g * G_SCALE;
+                infoText.textContent = `Current: ${planet.name} (${planet.g} m/s²)`;
+            };
+            controlsDiv.appendChild(btn);
+        });
+    }
+
+    function toggleMenu() {
+        document.getElementById('ui-container').classList.toggle('minimized');
+    }
+
+    // --- Math & Physics ---
+    
+    // Helpers
+    const dot = (v1, v2) => v1.x * v2.x + v1.y * v2.y;
+    const sub = (v1, v2) => ({ x: v1.x - v2.x, y: v1.y - v2.y });
+    const add = (v1, v2) => ({ x: v1.x + v2.x, y: v1.y + v2.y });
+    const mul = (v, s) => ({ x: v.x * s, y: v.y * s });
+    const len = (v) => Math.sqrt(v.x * v.x + v.y * v.y);
+    const normalize = (v) => {
+        const l = len(v);
+        return l === 0 ? { x: 0, y: 0 } : { x: v.x / l, y: v.y / l };
+    };
+
+    function getHexVertices() {
+        const vertices = [];
+        const cx = canvas.width / 2;
+        const cy = canvas.height / 2;
+        
+        for (let i = 0; i < hexagon.sides; i++) {
+            const theta = hexagon.angle + (i * 2 * Math.PI / hexagon.sides);
+            vertices.push({
+                x: cx + hexagon.radius * Math.cos(theta),
+                y: cy + hexagon.radius * Math.sin(theta)
+            });
+        }
+        return vertices;
+    }
+
+    function updatePhysics() {
+        hexagon.angle += ROTATION_SPEED;
+        hexagon.vertices = getHexVertices();
+        
+        const dt = 1 / PHYSICS_SUBSTEPS;
+
+        for (let step = 0; step < PHYSICS_SUBSTEPS; step++) {
+            // Gravity
+            ball.vy += currentGravity * dt;
+
+            // Movement
+            ball.x += ball.vx * dt;
+            ball.y += ball.vy * dt;
+
+            // --- Wall Collision ---
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            const verts = hexagon.vertices;
+
+            for (let i = 0; i < verts.length; i++) {
+                const p1 = verts[i];
+                const p2 = verts[(i + 1) % verts.length];
+
+                // Calculate Wall Normal
+                const wallVec = sub(p2, p1);
+                let normal = { x: -wallVec.y, y: wallVec.x };
+                normal = normalize(normal);
+
+                // Ensure normal points inward
+                const toCenter = sub({x: cx, y: cy}, p1);
+                if (dot(normal, toCenter) < 0) {
+                    normal = mul(normal, -1);
+                }
+
+                // Distance to infinite wall plane
+                const p1ToBall = sub({x: ball.x, y: ball.y}, p1);
+                const dist = dot(p1ToBall, normal);
+
+                // If ball is "behind" the wall
+                if (dist < ball.radius) {
+                    const penetration = ball.radius - dist;
+                    
+                    // 1. Push out (anti-glitch)
+                    ball.x += normal.x * penetration;
+                    ball.y += normal.y * penetration;
+
+                    // 2. Bounce
+                    const vDotN = dot({x: ball.vx, y: ball.vy}, normal);
+                    
+                    if (vDotN < 0) {
+                        let vNormal = mul(normal, vDotN);
+                        let vTangent = sub({x: ball.vx, y: ball.vy}, vNormal);
+
+                        // Friction and Bounciness
+                        vTangent = mul(vTangent, WALL_FRICTION);
+                        vNormal = mul(vNormal, -BOUNCINESS);
+                        
+                        // Rotational Kick (add energy from spinning wall)
+                        const wallTangent = { x: -normal.y, y: normal.x }; 
+                        const rotationKick = ROTATION_SPEED * hexagon.radius * 2.0;
+
+                        ball.vx = vTangent.x + vNormal.x + (wallTangent.x * rotationKick * 0.1);
+                        ball.vy = vTangent.y + vNormal.y + (wallTangent.y * rotationKick * 0.1);
+                    }
+                }
+            }
+        }
+
+        // Global Air Friction
+        ball.vx *= FRICTION;
+        ball.vy *= FRICTION;
+
+        // --- Safety Net ---
+        // If ball escapes (NaN or way off screen), reset it
+        if (isNaN(ball.x) || isNaN(ball.y) || 
+            ball.y > canvas.height + 100 || ball.y < -100 || 
+            ball.x > canvas.width + 100 || ball.x < -100) {
+            resetBall();
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = '#1a1a1a';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Draw Hexagon
+        ctx.beginPath();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = '#ff0055';
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = '#ff0055';
+        
+        if (hexagon.vertices.length > 0) {
+            ctx.moveTo(hexagon.vertices[0].x, hexagon.vertices[0].y);
+            for (let i = 1; i < hexagon.vertices.length; i++) {
+                ctx.lineTo(hexagon.vertices[i].x, hexagon.vertices[i].y);
+            }
+            ctx.closePath();
+        }
+        ctx.stroke();
+        
+        ctx.shadowBlur = 0;
+
+        // Draw Ball
+        ctx.beginPath();
+        ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+        ctx.fillStyle = ball.color;
+        ctx.fill();
+        
+        // Ball Glow
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = ball.color;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+    }
+
+    function loop() {
+        if (!isRunning) return;
+        updatePhysics();
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+</script>
+</body>
+</html>
